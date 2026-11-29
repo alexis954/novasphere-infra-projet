@@ -17,18 +17,13 @@ variable "owner" {
 variable "instance_type" {
   description = "Type d'instance EC2"
   type        = string
-  default     = "t3.micro"
-}
-
-variable "ssh_public_key_path" {
-  description = "Chemin vers la cle publique SSH a deployer sur l'instance"
-  type        = string
-  default     = "~/.ssh/novasphere.pub"
+  default     = "t3.small"
 }
 
 variable "environment" {
   description = "dev ou prod"
   type        = string
+  default     = "prod"
 
   validation {
     condition     = contains(["dev", "prod"], var.environment)
@@ -36,14 +31,8 @@ variable "environment" {
   }
 }
 
-variable "admin_cidr" {
-  description = "CIDR SSH administrateur ; vide = IP publique du poste qui execute Terraform"
+variable "instance_profile_name" {
+  description = "Profil d'instance des serveurs web. Learner Lab : LabInstanceProfile, precree (creation de roles IAM refusee)."
   type        = string
-  default     = ""
-}
-
-variable "generate_inventory" {
-  description = "Genere l'inventaire Ansible local (false en CI)"
-  type        = bool
-  default     = true
+  default     = "LabInstanceProfile"
 }

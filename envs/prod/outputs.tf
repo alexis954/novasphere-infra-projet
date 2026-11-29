@@ -1,15 +1,7 @@
-output "web_public_ip" {
-  value = module.web.public_ip
+output "alb_dns_name" {
+  value = module.web.alb_dns_name
 }
 
-output "monitoring_public_ip" {
-  value = module.monitoring.public_ip
-}
-
-output "web_instance_id" {
-  value = module.web.instance_id
-}
-
-output "ssh_command" {
-  value = "ssh -i ~/.ssh/novasphere admin@${module.web.public_ip}"
+output "vpc_id" {
+  value = module.vpc.vpc_id
 }
