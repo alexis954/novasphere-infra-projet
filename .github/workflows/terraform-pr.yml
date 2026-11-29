@@ -19,17 +19,12 @@ jobs:
     env:
       TF_VAR_owner: ${{ vars.OWNER }}
       TF_VAR_environment: dev
-      TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
+      TF_VAR_db_password: ${{ secrets.DB_PASSWORD_DEV }}
     defaults:
       run:
         working-directory: envs/dev
     steps:
       - uses: actions/checkout@v7
-
-      - name: Cle publique SSH (lue par aws_key_pair)
-        env:
-          SSH_PUBLIC_KEY: ${{ vars.SSH_PUBLIC_KEY }}
-        run: mkdir -p ~/.ssh && printf '%s\n' "$SSH_PUBLIC_KEY" > ~/.ssh/novasphere.pub
 
       - uses: aws-actions/configure-aws-credentials@v6
         with:
