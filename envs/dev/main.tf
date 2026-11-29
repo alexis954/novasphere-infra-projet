@@ -13,13 +13,15 @@ data "aws_ami" "debian" {
   }
 }
 
-locals {
-  name = "novasphere-${var.environment}-${var.owner}"
-}
+module "web" {
+  source = "git::https://github.com/alexis954/novasphere-infra-module.git?ref=v1.0.0"
 
-resource "aws_key_pair" "main" {
-  key_name   = "${local.name}-key"
-  public_key = file(pathexpand(var.ssh_public_key_path))
-}
+  environment           = var.environment
+  vpc_id                = module.vpc.vpc_id
+  subnet_ids            = module.vpc.public_subnets
+  ami_id                = data.aws_ami.debian.id
+  instance_type         = var.instance_type
+  instance_profile_name = var.instance_profile_name
 
-# Refactoring sans destruction : les ressources de S1 changent d'adresse
+  depends_on = [aws_ssm_parameter.db_password]
+}
