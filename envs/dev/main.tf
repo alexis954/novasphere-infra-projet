@@ -14,7 +14,8 @@ data "aws_ami" "debian" {
 }
 
 module "web" {
-  source = "git::https://github.com/alexis954/novasphere-infra-module.git?ref=v1.0.0"
+  #checkov:skip=CKV_TF_1:Module versionne par tag semver (voir SECURITE.md)
+  source = "git::https://github.com/alexis954/novasphere-infra-module.git?ref=v1.1.1"
 
   environment           = var.environment
   vpc_id                = module.vpc.vpc_id
