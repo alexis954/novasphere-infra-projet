@@ -22,7 +22,7 @@ scripts/ci-secrets.sh      copie les identifiants du Lab vers les secrets GitHub
 ## 2. Identifiants du Lab (à refaire à chaque Start Lab, valables 4 h)
 1. Start Lab, puis AWS Details > AWS CLI : Show.
 2. `aws configure set aws_access_key_id <valeur>`, idem pour `aws_secret_access_key` et `aws_session_token`, puis `aws configure set region us-east-1`.
-3. Contrôle : `aws sts get-caller-identity` doit afficher le compte.
+3. Contrôle : `aws ec2 describe-vpcs --query "Vpcs[].VpcId" --output text` doit répondre sans erreur (une liste d'identifiants, ou rien). `aws sts get-caller-identity` ne suffit pas : il répond même quand les identifiants sont périmés. Une erreur `AccessDenied` avec `voc-cancel-cred` signifie qu'il faut refaire Start Lab et les trois `aws configure set`.
 
 ## 3. Bucket du state (une seule fois, à la main : le lab interdit `aws_s3_bucket` dans Terraform)
 ```bash
@@ -57,6 +57,8 @@ Attendre 3 à 5 minutes après l'apply. La page affiche `NovaSphere - dev` (ou `
 La valeur du secret n'est jamais affichée.
 
 Contrôle de dérive : Actions > Terraform Apply > Run workflow. Les jobs `drift (dev)` et `drift (prod)` doivent être verts.
+
+Plan vide en local : `terraform.tfvars.example` contient `owner = "abc"` à titre d'exemple (à remplacer par son trigramme, étape 4). Pour obtenir un plan vide sur l'infrastructure déployée par l'équipe, utiliser `owner = "ads"`, la valeur de la variable `OWNER` de la CI. Avec une autre valeur, le plan n'affiche que le changement du tag `Owner`, sans rien détruire ni remplacer.
 
 ## 7. Travailler sans accès AWS (membres non référents)
 Dans `envs/dev` : `terraform fmt -recursive`, puis `terraform init -backend=false` et `terraform validate`.
