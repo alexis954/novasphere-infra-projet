@@ -5,6 +5,7 @@ variable "db_password" {
 }
 
 resource "aws_ssm_parameter" "db_password" {
+  #checkov:skip=CKV_AWS_337:SecureString chiffre avec la cle AWS geree aws/ssm (voir SECURITE.md)
   name             = "/novasphere/${var.environment}/db_password"
   type             = "SecureString"
   value_wo         = var.db_password
