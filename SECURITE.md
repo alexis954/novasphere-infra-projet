@@ -22,9 +22,31 @@ Le lab interdit la création de rôles IAM. Les instances utilisent le profil pr
 
 ## Résultats checkov
 
-- Corrigé : IMDSv2 exigé sur le Launch Template.
-- Corrigé : IMDSv2 exigé sur les instances du module `ec2-server` (prod), CKV_AWS_79 (`metadata_options { http_tokens = "required" }`).
-- Documenté (choix assumé) : logs d'accès ALB désactivés, hors périmètre du module (#checkov:skip sur `aws_lb.web`).
+Commande : `checkov -d envs/<env> --framework terraform --download-external-modules true`
+Scan lancé sur `envs/dev` et `envs/prod` (code identique), module `novasphere-infra-module` en v1.1.1. Résultat : 6 alertes restantes, toutes justifiées ci-dessous.
+
+### Corrigé
+
+| Check | Ressource | Correction |
+|---|---|---|
+| CKV_AWS_79 | Launch Template, instances `ec2-server` (prod) | IMDSv2 exigé (`metadata_options { http_tokens = "required" }`) |
+| CKV_AWS_23 | SG `alb` et `web` (module) | Descriptions ajoutées sur les SG et leurs règles (module v1.1.1) |
+| CKV_AWS_131 | `aws_lb.web` (module) | `drop_invalid_header_fields = true` (module v1.1.1) |
+| CKV2_AWS_12 | SG par défaut du VPC | `manage_default_security_group = true` sans aucune règle : le SG par défaut bloque tout. Skip ajouté car checkov ne voit pas la ressource à travers le module. |
+
+### Accepté et justifié
+
+| Check | Ressource | Justification |
+|---|---|---|
+| CKV_AWS_2, CKV_AWS_103, CKV2_AWS_20, CKV_AWS_378 | Listener / ALB / target group | HTTP seulement : le cahier des charges ne demande pas de HTTPS, et le lab n'a ni nom de domaine ni certificat ACM. |
+| CKV_AWS_260 | SG `alb` | L'ALB est le point d'entrée public du site : il doit accepter le port 80 depuis Internet. Les instances n'acceptent que le trafic venant de l'ALB. |
+| CKV_AWS_382 | SG `alb` et `web` | Pas de NAT Gateway (coût) : les instances ont besoin d'une sortie Internet pour les paquets (apt). Les flux entrants restent filtrés. |
+| CKV_AWS_150 | `aws_lb.web` | Environnement de TP détruit et recréé régulièrement ; la protection contre la suppression bloquerait `terraform destroy`. |
+| CKV2_AWS_28 | `aws_lb.web` | Un WAF est payant et hors du périmètre du cahier des charges. |
+| CKV_AWS_91 | `aws_lb.web` | Logs d'accès ALB hors périmètre du module (bucket S3 dédié requis). |
+| CKV_AWS_130 | Sous-réseaux publics (module VPC) | Pas de NAT Gateway pour limiter le coût : les instances reçoivent une IP publique pour sortir sur Internet ; l'accès entrant est limité par les SG. |
+| CKV_TF_1 | `module "web"`, `module "vpc"` | Modules épinglés sur une version (tag semver pour notre module, `~> 6.0` pour le registry) ; CKV_TF_2 passe. |
+| CKV_AWS_337 | `aws_ssm_parameter.db_password` | SecureString chiffré avec la clé AWS gérée `aws/ssm` ; une clé KMS dédiée ajoute un coût et n'est pas demandée. Voir aussi « Limite assumée : Learner Lab ». |
 
 ## Identifiants de la CI (Learner Lab)
 
