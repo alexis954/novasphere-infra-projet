@@ -17,13 +17,12 @@ variable "owner" {
 variable "instance_type" {
   description = "Type d'instance EC2"
   type        = string
-  default     = "t3.small"
+  default     = "t3.micro"
 }
 
 variable "environment" {
   description = "dev ou prod"
   type        = string
-  default     = "prod"
 
   validation {
     condition     = contains(["dev", "prod"], var.environment)
