@@ -1,57 +1,85 @@
-# novasphere-infra — dépôt de référence du module Bac+5
+# NovaSphere : infrastructure AWS dev/prod avec Terraform
 
-Un tag par état de fin de séance. Un binôme qui n'a pas terminé une séance repart du tag correspondant :
+Deux environnements (dev, prod), servis chacun par un load balancer (ALB) et un groupe de deux instances web (Auto Scaling Group), dans un VPC à deux zones. Les instances lisent leur mot de passe dans SSM Parameter Store.
+Le module web est dans un dépôt séparé, appelé par tag : `github.com/alexis954/novasphere-infra-module` (version actuelle : `v1.1.1`).
 
-```bash
-git clone <ce depot> && cd novasphere-infra
-git checkout fin-S3            # etat attendu en debut de S4
+Le déploiement se fait uniquement par la CI (GitHub Actions) : plan en commentaire de PR, apply de dev au merge, apply de prod après approbation.
+
+Autres documents : [ARCHITECTURE.md](ARCHITECTURE.md) (choix et schéma), [SECURITE.md](SECURITE.md) (secrets, scan), [CONTRIBUTING.md](CONTRIBUTING.md) (règles d'équipe), [CADRAGE.md](CADRAGE.md), [RESTE_A_FAIRE.md](RESTE_A_FAIRE.md).
+
+## Structure du dépôt
+```
+envs/dev, envs/prod        mêmes fichiers ; seuls backend.tf (la clé) et terraform.tfvars diffèrent
+.github/workflows/         terraform-pr.yml (fmt, validate, plan) et terraform-apply.yml (apply, drift)
+scripts/ci-secrets.sh      copie les identifiants du Lab vers les secrets GitHub
 ```
 
-| Tag | État |
-|---|---|
-| `depart` | Starter, état de fin de Bac+4 |
-| `fin-S1` | Backend S3 avec verrouillage natif, `CONTRIBUTING.md` |
-| `fin-S2` | Module `ec2-server`, deux appels, blocs `moved` |
-| `fin-S3` | `envs/dev` et `envs/prod`, module v1.1.0 à règles séparées |
-| `fin-S4` | VPC deux zones, Launch Template, ALB, ASG en dev |
-| `fin-S5` | Secret en écriture seule, profil `LabInstanceProfile`, `SECURITE.md`, IMDSv2 |
-| `fin-S6` | Exemples `import`, `moved`, `removed` (fichier documentaire) |
-| `fin-S7` | Workflows GitHub Actions avec identifiants de session du lab |
+## 1. Prérequis
+- Un compte AWS Learner Lab (le référent AWS porte toute l'infrastructure), région `us-east-1`.
+- AWS CLI, Git, GitHub CLI (`gh`, connecté avec `gh auth login`), Terraform >= 1.14 (la CI utilise 1.17.1).
+- Un gestionnaire de mots de passe pour générer et garder les deux mots de passe applicatifs (dev et prod).
 
-Avant tout `apply` sur un tag : remplacer `<trigramme>` dans les blocs backend, copier `terraform.tfvars.example` en `terraform.tfvars`, et repartir d'un state vide : `terraform destroy` sur l'ancien tag avant d'en changer (un `init -migrate-state` dans un dossier neuf ne migre rien).
+## 2. Identifiants du Lab (à refaire à chaque Start Lab, valables 4 h)
+1. Start Lab, puis AWS Details > AWS CLI : Show.
+2. `aws configure set aws_access_key_id <valeur>`, idem pour `aws_secret_access_key` et `aws_session_token`, puis `aws configure set region us-east-1`.
+3. Contrôle : `aws sts get-caller-identity` doit afficher le compte.
 
-Le module `ec2-server` est référencé en chemin local (`../../modules/ec2-server`) pour que le dépôt soit autonome ; en équipe, la source devient un dépôt Git épinglé sur un tag, comme indiqué en commentaire dans `envs/prod/main.tf`.
+## 3. Bucket du state (une seule fois, à la main : le lab interdit `aws_s3_bucket` dans Terraform)
+```bash
+aws s3api create-bucket --bucket novasphere-tfstate-<trigramme> --region us-east-1
+aws s3api put-bucket-versioning --bucket novasphere-tfstate-<trigramme> --versioning-configuration Status=Enabled
+```
+Contrôles : `aws s3api get-bucket-versioning --bucket novasphere-tfstate-<trigramme>` doit afficher `Enabled`,
+et `aws s3api get-bucket-encryption --bucket novasphere-tfstate-<trigramme>` affiche le chiffrement `AES256` (activé par défaut par S3).
 
-## Version AWS Academy Learner Lab
+Reporter le nom du bucket dans `bucket` de `envs/dev/backend.tf` et `envs/prod/backend.tf`. Chaque environnement a sa propre clé (`novasphere/dev/…`, `novasphere/prod/…`) et le verrouillage est actif (`use_lockfile = true`).
 
-Le dépôt tourne tel quel dans le Learner Lab (région `us-east-1`). Deux adaptations, imposées par le verrouillage d'IAM :
+## 4. Configuration du dépôt GitHub (une seule fois)
+Les règles de collaboration (collaborateurs, protection de `main`, relecture croisée) sont dans
+[CONTRIBUTING.md](CONTRIBUTING.md). Pour que la CI fonctionne, il faut en plus :
+- Environnements `dev` et `prod` (Settings > Environments). Sur `prod`, l'autre membre de l'équipe est relecteur requis.
+- Variable de dépôt `OWNER` = trigramme (3 lettres minuscules, ex. `ads`).
+- Secrets `DB_PASSWORD_DEV` et `DB_PASSWORD_PROD` (deux valeurs différentes, générées dans le gestionnaire de mots de passe).
+- Secrets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` : lancer `bash scripts/ci-secrets.sh` depuis la racine du dépôt (à relancer à chaque Start Lab, avant toute PR ou tout merge).
 
-| Séance | Dans un compte classique | Dans le Learner Lab |
-|---|---|---|
-| S5 | Rôle d'instance au moindre privilège | Profil précréé `LabInstanceProfile` (variable `instance_profile_name`) ; la version entreprise est dans `envs/dev/iam_compte_classique.tf.exemple` |
-| S7 | Fédération OIDC, aucune clé dans GitHub | Secrets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` copiés depuis AWS Details, à renouveler à chaque session ; la version entreprise est dans `envs/dev/ci_oidc_compte_classique.tf.exemple` |
+## 5. Premier déploiement
+1. Créer une branche, modifier `bucket` dans les deux `backend.tf` (étape 3), pousser, ouvrir la PR.
+2. La CI vérifie le format, valide, et poste le plan de dev en commentaire (attendu : 19 ressources à créer, 0 à détruire).
+3. Un autre membre approuve, puis merge.
+4. Le merge lance `apply-dev`, puis `apply-prod` attend l'approbation du relecteur de l'environnement `prod`.
 
-À chaque début de session : `Start Lab`, recopier les trois identifiants dans `~/.aws/credentials` (et dans les secrets GitHub en S7), puis `terraform apply`. Les instances ont redémarré avec une nouvelle IP publique, et l'apply de `envs/prod` régénère l'inventaire Ansible (`ansible/inventory-prod.ini`, lu par `ansible.cfg`).
+## 6. Vérification
+Le log de chaque apply se termine par `alb_dns_name = "…"`.
+```bash
+curl -s http://<alb_dns_name>
+```
+Attendre 3 à 5 minutes après l'apply. La page affiche `NovaSphere - dev` (ou `prod`) et `secret chargé : oui`.
+La valeur du secret n'est jamais affichée.
 
-## Variables et secrets GitHub à créer (S7)
+Contrôle de dérive : Actions > Terraform Apply > Run workflow. Les jobs `drift (dev)` et `drift (prod)` doivent être verts.
 
-Les workflows ne lisent pas `terraform.tfvars` (ignoré par Git) ni `~/.ssh` : tout vient des réglages du dépôt, `Settings > Secrets and variables > Actions`.
+## 7. Travailler sans accès AWS (membres non référents)
+Dans `envs/dev` : `terraform fmt -recursive`, puis `terraform init -backend=false` et `terraform validate`.
+Le plan se lit dans la pull request.
 
-Onglet Variables :
+## 8. Destruction (fin de session, poste du référent AWS)
+Les ALB sont facturés à l'heure : tout détruire après chaque session. Les identifiants du Lab doivent être valides (étape 2).
 
-| Nom | Contenu | Utilisé par |
-|---|---|---|
-| `OWNER` | Trigramme, 3 lettres minuscules, le même que dans `terraform.tfvars` | `TF_VAR_owner`, dev et prod |
-| `ADMIN_CIDR` | IP publique fixe de l'administrateur en `/32` (ex. `203.0.113.10/32`) | `TF_VAR_admin_cidr`, règle SSH de prod. Laissée vide, la règle s'ouvrirait à l'IP du runner |
-| `SSH_PUBLIC_KEY` | Contenu de `~/.ssh/novasphere.pub`, la même clé qu'en local (sinon la key pair est remplacée) | étape qui écrit `~/.ssh/novasphere.pub` sur le runner |
+Dans chaque environnement, créer une fois le fichier de variables local (jamais commité) :
+```bash
+cd envs/prod
+cp terraform.tfvars.example terraform.tfvars     # puis mettre le trigramme dans owner
+```
+Puis, pour chaque environnement (prod d'abord, puis dev) :
+```bash
+terraform init
+read -s TF_VAR_db_password && export TF_VAR_db_password
+terraform destroy
+```
+À l'invite de `read -s`, coller le mot de passe **de l'environnement concerné** (rien ne s'affiche), puis Entrée.
+Même procédure dans `envs/dev`, avec le mot de passe de dev.
 
-Onglet Secrets :
+Le bucket du state reste en place. Le redéploiement se fait ensuite par la CI (étape 5).
 
-| Nom | Contenu | Utilisé par |
-|---|---|---|
-| `AWS_ACCESS_KEY_ID` | AWS Details du lab, à recopier à chaque Start Lab | `configure-aws-credentials` |
-| `AWS_SECRET_ACCESS_KEY` | idem | idem |
-| `AWS_SESSION_TOKEN` | idem | idem |
-| `DB_PASSWORD` | Mot de passe applicatif de dev | `TF_VAR_db_password` (variable éphémère de `envs/dev`) |
-
-Fixés dans les workflows : `TF_VAR_environment` (dev ou prod) et `TF_VAR_generate_inventory = "false"` en prod (le runner ne génère pas d'inventaire Ansible). En local, `admin_cidr` vide reprend l'IP du poste : pour que le plan local et celui de la CI soient identiques, renseigner `admin_cidr` dans `envs/prod/terraform.tfvars` avec la valeur de `ADMIN_CIDR`.
+## 9. Reprise par le suppléant
+Si le référent est absent : le suppléant crée son propre bucket (étape 3), renseigne son trigramme et ses secrets (étape 4), puis redéploie depuis le code dans son propre lab.
