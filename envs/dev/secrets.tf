@@ -10,6 +10,10 @@ resource "aws_ssm_parameter" "db_password" {
   type             = "SecureString"
   value_wo         = var.db_password
   value_wo_version = 1
+
+  tags = {
+    Demo = "soutenance"
+  }
 }
 
 # Role d'instance : profil precree LabInstanceProfile (Learner Lab, IAM verrouille).
